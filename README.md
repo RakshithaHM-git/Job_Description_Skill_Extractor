@@ -44,7 +44,7 @@ This project uses a Large Language Model (LLM) to analyze job descriptions and c
 
 1. Clone the repository:
 
-   git clone YOUR_GITHUB_REPOSITORY_URL
+   git clone https://github.com/RakshithaHM-git/Job_Description_Skill_Extractor.git
 
 2. Navigate to the project directory:
 
