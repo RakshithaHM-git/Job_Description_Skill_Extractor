@@ -1,59 +1,90 @@
-import re
-import json
 
+import os
+import json
+from dotenv import load_dotenv
+from google import genai
+
+# Load environment variables
+load_dotenv()
+
+# Get Gemini API key
+api_key = os.getenv("GEMINI_API_KEY")
+
+if not api_key:
+    raise ValueError("Gemini API key not found. Check your .env file.")
+
+# Connect to Gemini
+client = genai.Client(api_key=api_key)
+
+
+# Function to extract job details using AI
+def extract_job_details(job_description):
+
+    prompt = f"""
+    You are an intelligent Job Description Information Extractor.
+
+    Extract the following information from the given job description:
+
+    1. Skills: Identify all technical and professional skills explicitly mentioned.
+    2. Experience: Identify the required work experience.
+    3. Education: Identify the required educational qualification.
+
+    Rules:
+    - Do not invent or assume missing information.
+    - Return an empty list if skills are not mentioned.
+    - Return "not_available" if experience is missing.
+    - Return "not_available" if education is missing.
+    - Extract only information present in the job description.
+
+    Job Description:
+    {job_description}
+    """
+
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=prompt,
+        config={
+            "response_mime_type": "application/json",
+            "response_schema": {
+                "type": "OBJECT",
+                "properties": {
+                    "skills": {
+                        "type": "ARRAY",
+                        "items": {"type": "STRING"}
+                    },
+                    "experience": {
+                        "type": "STRING"
+                    },
+                    "education": {
+                        "type": "STRING"
+                    }
+                },
+                "required": [
+                    "skills",
+                    "experience",
+                    "education"
+                ]
+            }
+        }
+    )
+
+    return json.loads(response.text)
+
+
+# Main program
 print("JOB DESCRIPTION SKILL EXTRACTOR")
 
 job_description = input("Enter Job Description: ")
 
-# Extract skills
-known_skills = [
-    "Python", "Java", "C++", "JavaScript",
-    "SQL", "HTML", "CSS", "React",
-    "Machine Learning", "Deep Learning"
-]
+if not job_description.strip():
+    print("Please enter a valid job description.")
 
-skills = []
+else:
+    try:
+        result = extract_job_details(job_description)
 
-for skill in known_skills:
-    pattern = r"\b" + re.escape(skill) + r"\b"
+        print("\nExtracted Information:")
+        print(json.dumps(result, indent=4))
 
-    if re.search(pattern, job_description, re.IGNORECASE):
-        skills.append(skill)
-
-# Extract experience
-experience_match = re.search(
-    r"\b\d+\s*(?:years?|months?)"
-    r"(?:\s+of)?(?:\s+experience)?\b",
-    job_description,
-    re.IGNORECASE
-)
-
-experience = (
-    experience_match.group()
-    if experience_match
-    else "not_available"
-)
-
-# Extract education
-education_match = re.search(
-    r"\b(?:Bachelor'?s|Master'?s)\s+degree"
-    r"(?:\s+in\s+[A-Za-z ]+)?",
-    job_description,
-    re.IGNORECASE
-)
-
-education = (
-    education_match.group()
-    if education_match
-    else "not_available"
-)
-
-# Create JSON output
-result = {
-    "skills": skills,
-    "experience": experience,
-    "education": education
-}
-
-print("\nExtracted Information:")
-print(json.dumps(result, indent=4))
+    except Exception as error:
+        print("\nError:", error)
