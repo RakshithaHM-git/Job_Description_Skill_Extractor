@@ -1,7 +1,7 @@
 
 # Job Description Skill Extractor
 
-An AI-powered application that extracts skills, experience, and educational qualifications from job descriptions using Google Gemini AI.
+An AI-powered application that extracts skills, work experience, and educational qualifications from job descriptions using Google Gemini AI and LangChain.
 
 ## Project Overview
 
@@ -9,85 +9,123 @@ Job descriptions often contain important hiring requirements hidden in lengthy p
 
 This project uses a Large Language Model (LLM) to analyze job descriptions and convert relevant information into structured JSON output.
 
-## Features
+## Key Features
 
 - Extracts technical and professional skills.
 - Identifies required work experience.
 - Extracts educational qualifications.
-- Handles missing information without inventing details.
+- Handles missing information using `not_available`.
 - Accepts pasted job description text.
 - Supports TXT file uploads.
 - Generates structured JSON output.
 - Allows users to download extracted results as JSON.
-- Provides an interactive web interface.
+- Provides an interactive Streamlit interface.
+- Uses parallel extraction chains for processing.
 
 ## Technologies Used
 
 - Python
 - Google Gemini AI
-- Gemini API
+- LangChain
+- LangChain Google GenAI
+- ChatPromptTemplate
+- PydanticOutputParser
+- RunnableParallel
 - Streamlit
 - JSON
 - Python-dotenv
 
 ## Project Structure
 
-    Job_Description_Skill_Extractor/
-    |
-    |-- main.py
-    |-- app.py
-    |-- .env
-    |-- .gitignore
-    |-- README.md
+```text
+Job_Description_Skill_Extractor/
+│
+├── main.py
+├── app.py
+├── requirements.txt
+├── README.md
+├── .gitignore
+└── .gitattributes
+```
+
+Note: The `.env` file must be created locally. It is excluded from GitHub because it contains the private API key.
 
 ## Installation
 
-1. Clone the repository:
+### 1. Clone the repository
 
-   git clone https://github.com/RakshithaHM-git/Job_Description_Skill_Extractor.git
+```bash
+git clone https://github.com/RakshithaHM-git/Job_Description_Skill_Extractor.git
+```
 
-2. Navigate to the project directory:
+### 2. Navigate to the project directory
 
-   cd Job_Description_Skill_Extractor
+```bash
+cd Job_Description_Skill_Extractor
+```
 
-3. Install dependencies:
+### 3. Install dependencies
 
-   pip install google-genai python-dotenv streamlit
+```bash
+pip install -r requirements.txt
+```
 
-4. Create a `.env` file in the project directory.
+### 4. Configure Gemini API Key
 
-5. Add your Gemini API key:
+Create a `.env` file in the project directory.
 
-   GEMINI_API_KEY=your_api_key_here
+Add your API key:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+```
+
+Never share or upload your actual API key.
 
 ## Run the Application
 
 Start the Streamlit application:
 
-    python -m streamlit run app.py
+```bash
+python -m streamlit run app.py
+```
 
 The application will open in your web browser.
 
 ## Sample Input
 
+```text
 Looking for a Python developer with 2 years of experience.
 
 Required skills: Python, SQL, React and JavaScript.
 
 Bachelor's degree in Computer Science required.
+```
 
-## Sample Output
+## Expected JSON Output
 
-    {
-        "skills": [
-            "Python",
-            "SQL",
-            "React",
-            "JavaScript"
-        ],
-        "experience": "2 years",
-        "education": "Bachelor's degree in Computer Science"
-    }
+```json
+{
+    "skills": [
+        "Python",
+        "SQL",
+        "React",
+        "JavaScript"
+    ],
+    "experience": "2 years",
+    "education": "Bachelor's degree in Computer Science"
+}
+```
+
+## Implementation Workflow
+
+1. Initialize Gemini using LangChain.
+2. Create extraction prompts using ChatPromptTemplate.
+3. Define structured output schemas using Pydantic.
+4. Create individual extraction chains for skills, experience, and education.
+5. Execute extraction chains in parallel using RunnableParallel.
+6. Combine the results into structured JSON.
+7. Display the extracted information through Streamlit.
 
 ## Test Cases
 
