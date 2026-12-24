@@ -1,90 +1,236 @@
 
 import os
 import json
-from dotenv import load_dotenv
-from google import genai
 
-# Load environment variables
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.runnables import RunnableParallel
+
+
+# --------------------------------------------------
+# 1. LOAD ENVIRONMENT VARIABLES
+# --------------------------------------------------
+
 load_dotenv()
 
-# Get Gemini API key
 api_key = os.getenv("GEMINI_API_KEY")
 
 if not api_key:
-    raise ValueError("Gemini API key not found. Check your .env file.")
-
-# Connect to Gemini
-client = genai.Client(api_key=api_key)
-
-
-# Function to extract job details using AI
-def extract_job_details(job_description):
-
-    prompt = f"""
-    You are an intelligent Job Description Information Extractor.
-
-    Extract the following information from the given job description:
-
-    1. Skills: Identify all technical and professional skills explicitly mentioned.
-    2. Experience: Identify the required work experience.
-    3. Education: Identify the required educational qualification.
-
-    Rules:
-    - Do not invent or assume missing information.
-    - Return an empty list if skills are not mentioned.
-    - Return "not_available" if experience is missing.
-    - Return "not_available" if education is missing.
-    - Extract only information present in the job description.
-
-    Job Description:
-    {job_description}
-    """
-
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config={
-            "response_mime_type": "application/json",
-            "response_schema": {
-                "type": "OBJECT",
-                "properties": {
-                    "skills": {
-                        "type": "ARRAY",
-                        "items": {"type": "STRING"}
-                    },
-                    "experience": {
-                        "type": "STRING"
-                    },
-                    "education": {
-                        "type": "STRING"
-                    }
-                },
-                "required": [
-                    "skills",
-                    "experience",
-                    "education"
-                ]
-            }
-        }
+    raise ValueError(
+        "Gemini API key not found. Check your .env file."
     )
 
-    return json.loads(response.text)
+
+# --------------------------------------------------
+# 2. INITIALIZE GEMINI USING LANGCHAIN
+# --------------------------------------------------
+
+llm = ChatGoogleGenerativeAI(
+    model="gemini-3.5-flash-lite",
+    google_api_key=api_key,
+    temperature=0
+)
 
 
-# Main program
-print("JOB DESCRIPTION SKILL EXTRACTOR")
+# --------------------------------------------------
+# 3. DEFINE PYDANTIC OUTPUT SCHEMAS
+# --------------------------------------------------
 
-job_description = input("Enter Job Description: ")
+class SkillsResult(BaseModel):
+    skills: list[str] = Field(
+        description="Skills explicitly mentioned in the job description."
+    )
 
-if not job_description.strip():
-    print("Please enter a valid job description.")
 
-else:
-    try:
-        result = extract_job_details(job_description)
+class ExperienceResult(BaseModel):
+    experience: str = Field(
+        description="Required work experience or not_available."
+    )
 
-        print("\nExtracted Information:")
-        print(json.dumps(result, indent=4))
 
-    except Exception as error:
-        print("\nError:", error)
+class EducationResult(BaseModel):
+    education: str = Field(
+        description="Required education or not_available."
+    )
+
+
+# --------------------------------------------------
+# 4. CREATE OUTPUT PARSERS
+# --------------------------------------------------
+
+skills_parser = PydanticOutputParser(
+    pydantic_object=SkillsResult
+)
+
+experience_parser = PydanticOutputParser(
+    pydantic_object=ExperienceResult
+)
+
+education_parser = PydanticOutputParser(
+    pydantic_object=EducationResult
+)
+
+
+# --------------------------------------------------
+# 5. CREATE EXTRACTION PROMPTS
+# --------------------------------------------------
+
+skills_prompt = ChatPromptTemplate.from_messages([
+    (
+        "system",
+        """You are a job description skills extractor.
+
+Extract only explicitly mentioned technical and
+professional skills.
+
+Do not infer or invent skills.
+Return an empty list if no skills are mentioned.
+
+{format_instructions}"""
+    ),
+    ("human", "Job Description:\n{job_description}")
+]).partial(
+    format_instructions=skills_parser.get_format_instructions()
+)
+
+
+experience_prompt = ChatPromptTemplate.from_messages([
+    (
+        "system",
+        """You are a job description experience extractor.
+
+Extract the required work experience exactly as stated.
+
+Do not confuse job duration with required experience.
+Do not invent missing information.
+
+If experience is not mentioned, return:
+not_available
+
+{format_instructions}"""
+    ),
+    ("human", "Job Description:\n{job_description}")
+]).partial(
+    format_instructions=experience_parser.get_format_instructions()
+)
+
+
+education_prompt = ChatPromptTemplate.from_messages([
+    (
+        "system",
+        """You are a job description education extractor.
+
+Extract the explicitly mentioned educational
+qualification.
+
+Do not assume or invent qualifications.
+
+If education is not mentioned, return:
+not_available
+
+{format_instructions}"""
+    ),
+    ("human", "Job Description:\n{job_description}")
+]).partial(
+    format_instructions=education_parser.get_format_instructions()
+)
+
+
+# --------------------------------------------------
+# 6. BUILD INDIVIDUAL EXTRACTION CHAINS
+# --------------------------------------------------
+
+skills_chain = (
+    skills_prompt
+    | llm
+    | skills_parser
+)
+
+experience_chain = (
+    experience_prompt
+    | llm
+    | experience_parser
+)
+
+education_chain = (
+    education_prompt
+    | llm
+    | education_parser
+)
+
+
+# --------------------------------------------------
+# 7. EXECUTE CHAINS IN PARALLEL
+# --------------------------------------------------
+
+extraction_chain = RunnableParallel(
+    skills=skills_chain,
+    experience=experience_chain,
+    education=education_chain
+)
+
+
+# --------------------------------------------------
+# 8. MAIN EXTRACTION FUNCTION
+# --------------------------------------------------
+
+def extract_job_details(job_description):
+
+    if not isinstance(job_description, str) or not job_description.strip():
+        raise ValueError("Please provide a valid job description.")
+
+    result = extraction_chain.invoke({
+        "job_description": job_description.strip()
+    })
+
+    final_result = {
+        "skills": result["skills"].skills,
+        "experience": result["experience"].experience.strip(),
+        "education": result["education"].education.strip()
+    }
+
+    # Validate missing values
+    if not final_result["experience"]:
+        final_result["experience"] = "not_available"
+
+    if not final_result["education"]:
+        final_result["education"] = "not_available"
+
+    return final_result
+
+
+# --------------------------------------------------
+# 9. COMMAND LINE EXECUTION
+# --------------------------------------------------
+
+if __name__ == "__main__":
+
+    print("\nJOB DESCRIPTION SKILL EXTRACTOR")
+    print("-" * 40)
+
+    job_description = input(
+        "\nEnter Job Description: "
+    )
+
+    if not job_description.strip():
+
+        print("\nPlease enter a valid job description.")
+
+    else:
+
+        try:
+
+            print("\nProcessing job description...")
+
+            result = extract_job_details(job_description)
+
+            print("\nExtracted Information:")
+            print(json.dumps(result, indent=4))
+
+        except Exception as error:
+
+            print("\nError:", error)
